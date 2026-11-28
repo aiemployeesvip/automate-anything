@@ -124,7 +124,7 @@ esac
 # Disabled so it does NOT auto-start and hog the GPU. The Pinkie VTuber needs the full 8GB for its
 # voice on :8085, and Bonsai (~6.4GB) would make it run out of memory on boot.
 # Re-enable any time with:  ENABLE_BONSAI=1 ./start_models.sh
-if [ "${ENABLE_BONSAI:-0}" != "1" ]; then
+if [ "${ENABLE_BONSAI:-1}" != "1" ]; then
     echo "Bonsai (:8082) auto-start is OFF (set ENABLE_BONSAI=1 to turn it back on)."
 elif healthy "$BONSAI_PORT"; then
     echo "Bonsai is already running on port $BONSAI_PORT."
@@ -184,7 +184,7 @@ fi
 
 # ---------- 3. GUI-Owl (the eyes, :8081) — OFF by default ----------
 # Disabled so it does NOT auto-start. Re-enable any time with:  ENABLE_GUI_OWL=1 ./start_models.sh
-if [ "${ENABLE_GUI_OWL:-0}" != "1" ]; then
+if [ "${ENABLE_GUI_OWL:-1}" != "1" ]; then
     echo "GUI-Owl (:8081) auto-start is OFF (set ENABLE_GUI_OWL=1 to turn it back on)."
 elif healthy "$OWL_PORT"; then
     echo "GUI-Owl is already running on port $OWL_PORT."
