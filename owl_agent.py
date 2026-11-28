@@ -61,6 +61,7 @@ import pyautogui
 import requests
 from PIL import ImageDraw
 
+import owl_memory
 from owl_zoom_click import (AGREE_PX, OUT_DIR, ZOOM_FRACS, ask_point, crop_around,
                             grab, screen_change)
 
@@ -566,6 +567,13 @@ def do_click(tag, target, kind, max_secs=6):
     """Find and click target; if nothing reacts, look again more carefully and retry.
     Text boxes often barely change when clicked (just a blinking cursor), so those get
     one careful click and no retries."""
+    spot = re.match(r"(?i)the spot at \((\d+), (\d+)\)", target)
+    if spot:   # a step you taught while the eyes were off: click exactly where you clicked
+        x, y = int(spot.group(1)), int(spot.group(2))
+        W, H = grab().size
+        MW, MH = pyautogui.size()
+        reacted = click_and_check((x, y, round(x * W / MW), round(y * H / MH)), kind, max_secs)
+        return True, "clicked the spot you showed it" + ("" if reacted else " (no visible reaction)")
     if kind == "click" and FIELD_WORDS.search(target):
         hit = locate(target, tag, passes=3)
         if hit is None:
@@ -1207,7 +1215,16 @@ def force_quotes(steps, instruction):
 
 def make_plan(instruction):
     """Ask the planner model for steps; repair once if some lines don't fit; fall back to the rules."""
-    messages = [{"role": "system", "content": PLANNER_SYSTEM}]
+    taught = owl_memory.taught_plan(instruction)
+    if taught:
+        lines, taught_task = taught
+        steps = steps_from_lines(lines)
+        if steps and not any(s["do"] == "unknown" for s in steps):
+            return force_quotes(steps, instruction), f"the steps you taught for {taught_task!r}"
+    lessons = owl_memory.recall(instruction)
+    if lessons:
+        print(f"(using {len(lessons)} lesson{'s' if len(lessons) != 1 else ''} from past runs)", flush=True)
+    messages = [{"role": "system", "content": PLANNER_SYSTEM + owl_memory.lessons_block(lessons)}]
     for ask, answer in PLANNER_EXAMPLES:
         messages += [{"role": "user", "content": ask}, {"role": "assistant", "content": answer}]
     messages.append({"role": "user", "content": instruction})
@@ -1283,6 +1300,19 @@ def speed_test(runs=3):
     return 0
 
 
+def remember(instruction, source, steps, results, ok):
+    """Log this run and turn it into a lesson (Hindsight + lessons.jsonl). Never stops the agent."""
+    if os.environ.get("OWL_LEARN", "1") == "0":
+        return
+    try:
+        path = owl_memory.save_run({"kind": "auto", "task": instruction, "ok": ok, "source": source,
+                                    "plan": [describe(s) for s in steps], "results": results})
+        r = owl_memory.learn_run(path)
+        print(f"(saved a lesson from this run{'' if r['hindsight'] else ' locally; Hindsight is off'})", flush=True)
+    except Exception as e:   # memory is a bonus, not a reason to fail
+        print(f"(couldn't save a lesson: {e})", flush=True)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     flags = [a for a in sys.argv[1:] if a.startswith("--")]
@@ -1340,14 +1370,16 @@ def main():
         print(f"\nSTEP {i}/{len(steps)}: {describe(s)}", flush=True)
         ok, note = run_step(i, s)
         print(("   OK: " if ok else "   FAILED: ") + note, flush=True)
-        results.append({"step": i, "do": s["do"], "what": s["what"], "ok": ok, "note": note})
+        results.append({"step": i, "do": s["do"], "what": s["what"], "desc": describe(s), "ok": ok, "note": note})
         if not ok:
             print("\nStopping here. Pictures of where it looked are in", OUT_DIR, flush=True)
+            remember(instruction, source, steps, results, False)
             clean_up(ok=False)
             emit_result({"status": "failed", "results": results})
             return 2
 
     print("\nALL STEPS DONE.", flush=True)
+    remember(instruction, source, steps, results, True)
     clean_up(ok=True)
     emit_result({"status": "done", "results": results})
     return 0
