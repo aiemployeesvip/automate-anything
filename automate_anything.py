@@ -15,6 +15,12 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = True   # restart right away, even with old connections still closing
+    allow_reuse_port = True      # (the built-in ears use SO_REUSEPORT, so their leftover connections need it too)
+    daemon_threads = True
+
 import owl_memory
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -155,4 +161,4 @@ setInterval(poll,1000);poll();lessons();
 
 if __name__ == "__main__":
     print(f"Automate Anything GUI: http://127.0.0.1:{PORT}")
-    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+    Server(("127.0.0.1", PORT), H).serve_forever()

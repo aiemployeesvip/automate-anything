@@ -72,6 +72,12 @@ def healthy(port):
         return False
 
 
+def port_free(port):
+    import socket
+    with socket.socket() as sk:
+        return sk.connect_ex(("127.0.0.1", port)) != 0
+
+
 def pids():
     try:
         return json.load(open(STATE))
@@ -158,6 +164,15 @@ def start_eyes():
     return "up (on the CPU)" if wait(p, 8081, 240) else "didn't start, see " + os.path.join(LOGS, "eyes.log")
 
 
+def free_vram_mib():
+    """Free GPU memory in MiB (0 if there's no NVIDIA GPU)."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10).stdout
+        return int(out.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return 0
+
+
 def start_voice():
     server = env("TTS_SERVER", None) or first(f"~/qwentts.cpp/build/tts-server{EXE}", f"~/qwentts.cpp/build/Release/tts-server{EXE}")
     mdir = os.path.join(HOME, "qwentts.cpp", "models")
@@ -167,7 +182,8 @@ def start_voice():
     codec = env("TTS_CODEC", None) or first(f"{mdir}/qwen-tokenizer-12hz-Q4_K_M.gguf")
     if not server or not model or not codec:
         return f"skipped: need qwentts.cpp's tts-server and its models in {mdir}"
-    for device in ("CUDA0", "CPU"):
+    devices = ("CUDA0", "CPU") if free_vram_mib() >= int(env("VOICE_GPU_MIN_FREE", "2500")) else ("CPU",)   # it needs room to decode
+    for device in devices:
         p = launch("voice", [server, "--model", model, "--codec", codec, "--device", device, "--host", "127.0.0.1", "--port", "8083",
                              "--lang", "English"], {"QWENTTS_CTX": env("TTS_CTX", "1024")})
         if wait(p, 8083, 120, need_healthy=False):
@@ -219,6 +235,10 @@ def main():
                 print(f"stopped {n}")
             except OSError:
                 pass
+            for _ in range(30):   # some servers take a few seconds to let go of their port
+                if not answers(PORTS[n]) and port_free(PORTS[n]):
+                    break
+                time.sleep(0.5)
         json.dump({}, open(STATE, "w")) if os.path.exists(STATE) else None
         return 0
     want = [a for a in args if a in STARTERS] or DEFAULT
