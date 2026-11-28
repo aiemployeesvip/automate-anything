@@ -55,10 +55,8 @@ def _stamp():
 
 
 def window_title():
-    try:
-        return subprocess.run(["xdotool", "getactivewindow", "getwindowname"], capture_output=True, text=True, timeout=2).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    import desktop
+    return desktop.window_title()
 
 
 # ---------------------------------------------------------------- runs and lessons
@@ -286,7 +284,7 @@ class Teacher:
             threading.Thread(target=self.stop, daemon=True).start()
             return
         with self.lock:
-            combo = [m for m in ("ctrl", "alt", "cmd") if m in self.mods]
+            combo = [{"cmd": "command"}.get(m, m) for m in ("ctrl", "alt", "cmd") if m in self.mods]
             if combo:
                 self._flush_typing()
                 self.events.append({"act": "press", "keys": "+".join(combo + [name.lower()]), "t": time.time() - self.t0})

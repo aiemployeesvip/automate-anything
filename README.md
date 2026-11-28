@@ -1,112 +1,163 @@
-# GUI-Owl Agent (v9)
+# GUI-Owl Agent
 
-A local AI that **uses your computer like a person does**: it looks at the screen, decides where to click, types,
-scrolls and waits for pages, from a plain-English instruction.
+**A local AI that uses your computer like a person does.** Tell it what to do in plain English, or show it once,
+and it clicks, types, scrolls and waits for pages by itself. Fully offline, on one gaming laptop.
 
-> **Low VRAM by design.** Everything here runs locally on one gaming laptop: **RTX 4070 Laptop GPU (8 GB VRAM) + 32 GB RAM**. No cloud, no API bills.
+![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![Windows | macOS | Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-informational)
+![8 GB VRAM](https://img.shields.io/badge/GPU-8%20GB%20VRAM-success)
 
-**Easiest: the Automate Anything GUI.** Run `python automate_anything.py` and open http://127.0.0.1:8090. Type what you want done,
-or **train it by showing it once**.
+> **Low VRAM by design.** Built and tested on an **RTX 4070 Laptop GPU (8 GB VRAM) with 32 GB RAM**. No cloud, no API bills.
 
-```
-python owl_agent.py "open firefox then search nba stats tonight"
-python owl_agent.py "ask claude \"whats new today\""
-python owl_agent.py "click the File menu, click Save As, type report.txt, press enter"
-```
-
-## How it works
-
-- **Brain (port 8082):** **Ternary-Bonsai-2.5-27B** (1-bit PTQ1_0 GGUF, the agentic release: best tool-calling model under 10 GB) turns your sentence into steps.
-- **Eyes (port 8081):** GUI-Owl-1.5-2B (Q4_K_M + mmproj) finds where to click.
-- **Zoom search** (`owl_zoom_click.py`): asks the eyes on a full screenshot, then on zoomed crops around the guess,
-  and only clicks when the answers agree. This makes a small 2B vision model click accurately.
-- **Fallbacks:** if the brain is down, GUI-Owl writes the plan; if that fails, built-in rules do.
-- After each run the model caches are cleared and the screenshots deleted, and it prints tokens per second.
-
-## Train it: show it once, it learns
-
-In the **Automate Anything GUI**, under *Train it*:
-1. Write what you're about to do (for example "save this page as a PDF") and press **Start watching**.
-2. Do the task yourself with your mouse and keyboard, as you normally would.
-3. Press **F12** (or **Stop & learn**).
-
-It records every click (with a small picture of where you clicked), what you typed, the keys you pressed and your scrolling.
-GUI-Owl names each thing you clicked ("the File menu"), and your actions become steps in the agent's own language:
-```
-click the File menu
-click the Print button
-type "report.pdf"
-press enter
-```
-Then it saves a **lesson**. Next time you ask for the same task, it uses your exact steps. For other tasks, the most relevant
-lessons go into the brain's prompt. Every run it does by itself is logged and becomes a lesson too (what worked, or which
-step failed and why), so it keeps getting better. All lessons are listed on the page.
-
-- **Logs:** `~/.local/share/gui-owl-agent/runs/` (one JSON per run, plus the click pictures for taught runs).
-- **Lessons:** `lessons.jsonl` in the same folder, and [Hindsight](https://github.com/vectorize-io/hindsight) memory bank
-  `gui-owl` when Hindsight is running. Without Hindsight it still works, using the local file.
-- **Command line:** `python owl_memory.py learn` turns logs into lessons; `python owl_memory.py list [words]` shows them.
-  `OWL_LEARN=0` turns learning off for a run.
+![The Automate Anything GUI planning a task with the local Bonsai brain](docs/automate-anything-plan.png)
 
 ## What it's good at
 
-- Driving real apps and websites with no API: browsers, chat sites, menus and dialogs.
-- Multi-step chores in one sentence ("open X, search Y, click Z").
-- Typing exactly what you put in quotes, accents included.
-- Running fully offline on a mid-range laptop.
+- **Driving apps and websites that have no API:** browsers, chat sites, menus, dialogs, desktop programs.
+- **Multi-step chores in one sentence:** `open firefox then search "weather tomorrow"`.
+- **Learning from you:** do a task once while it watches, and next time it repeats your exact steps.
+- **Getting better on its own:** every run becomes a lesson (what worked, or which step failed and why).
+- **Accurate clicking with a small model:** a zoom search asks GUI-Owl on the full screen, then on zoomed crops, and
+  clicks only when the answers agree.
 
-## Install: everything you need (Linux X11, about 7.5 GB of downloads)
+## How it works
 
-### 1. System packages
+| Part | Model | Runs on |
+|---|---|---|
+| **Brain** (:8082), writes the steps | [Ternary-Bonsai-2.5-27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF), 1-bit PTQ1_0 (6 GB) | GPU |
+| **Eyes** (:8081), finds things on screen | [GUI-Owl-1.5-2B](https://huggingface.co/mPLUG/GUI-Owl-1.5-2B-Instruct) Q4_K_M + vision | CPU |
+| **Memory** (optional) | [Hindsight](https://github.com/vectorize-io/hindsight) on :8888, plus a local `lessons.jsonl` | CPU |
+
+Both models run in [PrismML's llama.cpp](https://github.com/PrismML-Eng/llama.cpp), which has the 1-bit kernels Bonsai needs.
+If the brain isn't running, GUI-Owl writes the plan itself; if that fails, built-in rules do.
+
+## Quick start
+
+You need **Python 3.10+** and, for the brain on the GPU, an **NVIDIA GPU with 8 GB** (Macs use Metal; no GPU works too, just slower).
+
 ```bash
-sudo apt install git cmake build-essential python3-venv python3-tk python3-dev scrot xdotool wmctrl
-# NVIDIA driver + CUDA toolkit 12.x for the GPU build
-pip install -U "huggingface_hub[cli]"
+git clone https://github.com/aiemployeesvip/gui-owl-agent
+cd gui-owl-agent
+python -m venv .venv
 ```
 
-### 2. Build llama.cpp (PrismML fork, needed for Bonsai's 1-bit format)
+| | Windows (PowerShell) | macOS / Linux |
+|---|---|---|
+| Activate | `.venv\Scripts\Activate.ps1` | `source .venv/bin/activate` |
+
 ```bash
-git clone https://github.com/PrismML-Eng/llama.cpp ~/llama.cpp
-cmake -S ~/llama.cpp -B ~/llama.cpp/build -DGGML_CUDA=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build ~/llama.cpp/build -j --target llama-server
+pip install -r requirements.txt huggingface_hub
+python setup_models.py          # downloads llama.cpp for your OS + GPU, Bonsai 2.5 and GUI-Owl (~7.5 GB)
+python start_models.py          # starts the brain (:8082) and the eyes (:8081)
+python automate_anything.py     # open http://127.0.0.1:8090
 ```
 
-### 3. Download the models
-| What | File | Size | Command |
-|---|---|---|---|
-| Eyes | GUI-Owl-1.5-2B-Instruct.i1-Q4_K_M.gguf | 1.11 GB | `hf download mradermacher/GUI-Owl-1.5-2B-Instruct-i1-GGUF GUI-Owl-1.5-2B-Instruct.i1-Q4_K_M.gguf --local-dir ~/models/gui-owl` |
-| Eyes (vision) | GUI-Owl-1.5-2B-Instruct.mmproj-Q8_0.gguf | 0.45 GB | `hf download mradermacher/GUI-Owl-1.5-2B-Instruct-GGUF GUI-Owl-1.5-2B-Instruct.mmproj-Q8_0.gguf --local-dir ~/models/gui-owl` |
-| Brain | Ternary-Bonsai-2.5-27B-PTQ1_0.gguf | 5.99 GB | `hf download prism-ml/Ternary-Bonsai-2.5-27B-GGUF Ternary-Bonsai-2.5-27B-PTQ1_0.gguf --local-dir ~/models/bonsai` |
+<details><summary><b>Per-OS notes</b></summary>
 
-`start_models.sh` uses Bonsai 2.5 from `~/models/bonsai/` (or any Bonsai 2 file already there; set `BONSAI_MODEL=` to use another). GUI-Owl runs on the CPU by default (`OWL_NGL=0`), so Bonsai gets the GPU.
-The brain is optional: without it GUI-Owl writes the plan itself (slower and simpler).
+- **Windows 10/11:** nothing else to install. `setup_models.py` picks the CUDA build when it finds an NVIDIA GPU (plus the
+  CUDA runtime files), otherwise the Vulkan build.
+- **macOS:** allow your terminal (or Python) under *System Settings → Privacy & Security → Accessibility* **and**
+  *Screen Recording*, otherwise it can't see the screen or move the mouse. Shortcuts like `press ctrl+l` become ⌘L automatically.
+- **Linux:** use an **X11** session (Wayland blocks synthetic clicks). Install `xdotool` for window titles and typing accents:
+  `sudo apt install xdotool python3-tk python3-dev`.
 
-### 4. Python
+</details>
+
+## Use it
+
+### The Automate Anything GUI (easiest)
+`python automate_anything.py`, then open **http://127.0.0.1:8090**:
+
+1. **Tell it what to do:** type a task, press **See the steps**, then **Do it**. It minimizes the page and uses your mouse.
+2. **Train it:** write what you're about to do, press **Start watching**, do it yourself, press **F12**.
+3. **What it learned:** every lesson, newest first. **Learn from past runs** turns older logs into lessons.
+
+To stop it at any time, move the mouse into a corner of the screen.
+
+![Lessons it learned: one you taught by hand and one from its own run](docs/automate-anything-gui.png)
+
+### The command line
 ```bash
-git clone https://github.com/aiemployeesvip/gui-owl-agent ~/gui-owl-agent && cd ~/gui-owl-agent
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python owl_agent.py "open firefox then search nba stats tonight"
+python owl_agent.py "click the File menu, click Save As, type report.txt, press enter"
+python owl_agent.py "ask claude \"whats new today\""          # quoted text is typed exactly
+python owl_agent.py "open the text editor" --plan             # only show the steps
+python owl_agent.py --speed                                   # tokens-per-second test
 ```
 
-### 5. Memory (optional, recommended): Hindsight
-```bash
-python3 -m venv ~/.local/share/hindsight/venv && ~/.local/share/hindsight/venv/bin/pip install hindsight-api
-cp hindsight.env.example ~/.local/share/hindsight/hindsight.env
-set -a; . ~/.local/share/hindsight/hindsight.env; set +a; ~/.local/share/hindsight/venv/bin/hindsight-api   # :8888, uses Bonsai
+**Step words it understands:** open · search / go to · click · double-click · right-click · type · press · scroll · wait ·
+wait for "words" · ask / tell (chat sites). Separate steps with commas, "then", or "and".
+
+## Train it: show it once
+
+When you teach it, it records every click (with a small picture of the spot), what you typed, the keys you pressed and your
+scrolling. GUI-Owl names each thing you clicked, and your actions become steps in the agent's own language:
+
+```
+click the menu button (three lines)
+click the Print button
+click Save to PDF
+type "invoice-november"
+press enter
 ```
 
-### 6. Run
-```bash
-./start_models.sh                                   # brain :8082, eyes :8081 (the agent also starts them itself if they're down)
-.venv/bin/python automate_anything.py               # the Automate Anything GUI: http://127.0.0.1:8090
-.venv/bin/python owl_agent.py "open firefox then search nba stats tonight"
-.venv/bin/python owl_agent.py "open firefox, search claude.com" --plan     # only show the steps
-.venv/bin/python owl_agent.py --speed                                      # tokens-per-second test
-```
-`./owl_agent_launcher.sh` gives you a prompt: type a task, it shows the steps, and runs them only after you say yes.
+- **Same task again:** it reuses your exact steps.
+- **Other tasks:** the most relevant lessons go into the brain's prompt.
+- **If the eyes weren't running while you taught it:** it clicks the exact spots you clicked.
 
-Settings: `OWL_BRAIN_URL`, `OWL_PLANNER_URL`, `OWL_AUTOSTART=0`, `OWL_NEW_TAB=0`, `OWL_KEEP_PICTURES=1`.
-It moves your real mouse and keyboard, so run it on a screen you're watching. Move the mouse to a screen corner to stop it (pyautogui failsafe).
-Wayland isn't supported for clicking; log in with an X11 session.
+| Where | What |
+|---|---|
+| `~/.local/share/gui-owl-agent/runs/` | one JSON log per run (plus the click pictures for taught runs) |
+| `~/.local/share/gui-owl-agent/lessons.jsonl` | every lesson, always kept locally |
+| Hindsight bank `gui-owl` | the same lessons, searchable, when Hindsight is running |
+
+`python owl_memory.py learn` turns logs into lessons; `python owl_memory.py list weather` shows lessons about "weather".
+
+### Optional: Hindsight memory
+```bash
+python -m venv hindsight-venv
+hindsight-venv/bin/pip install hindsight-api          # Windows: hindsight-venv\Scripts\pip install hindsight-api
+# put the settings from hindsight.env.example into your environment, then:
+hindsight-venv/bin/hindsight-api                      # :8888, uses the local Bonsai
+```
+
+## Settings
+
+| Variable | Default | What it does |
+|---|---|---|
+| `OWL_BRAIN_URL` | `http://127.0.0.1:8082/v1/chat/completions` | where the brain is |
+| `OWL_PLANNER_URL` | the brain | force another model to write the steps |
+| `OWL_AUTOSTART` | `1` | start the models automatically if the brain is down (`0` = don't) |
+| `OWL_NEW_TAB` | `1` | open web searches in a new tab |
+| `OWL_LEARN` | `1` | log runs and save lessons (`0` = off) |
+| `OWL_DATA` | `~/.local/share/gui-owl-agent` | where logs and lessons go |
+| `OWL_KEEP_PICTURES` | `0` | keep the screenshots it looked at |
+| `MODELS`, `LLAMA_SERVER`, `BONSAI_MODEL`, ... | | see the top of `start_models.py` |
+
+`python start_models.py --status` shows what's running; `--stop` stops it.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `automate_anything.py` | the web page (Automate Anything GUI) |
+| `owl_agent.py` | the agent: plans, then does each step and checks the screen reacted |
+| `owl_zoom_click.py` | zoom-search clicking with GUI-Owl |
+| `owl_memory.py` | teach mode, run logs, lessons, Hindsight |
+| `desktop.py` | the OS-specific bits (window titles, opening apps, typing, shortcuts) for Windows, macOS and Linux |
+| `setup_models.py` / `start_models.py` | download / start the model servers on any OS |
+
+## Troubleshooting
+
+- **"the brain isn't running":** `python start_models.py --status`; logs are in `~/.cache/ai-models/`.
+- **It clicks the wrong thing:** teach it the task once; taught steps beat guesses.
+- **Nothing happens on macOS:** give Accessibility and Screen Recording permission to your terminal or Python.
+- **Out of GPU memory:** close other GPU apps. `start_models.py` already puts fewer layers on the GPU if Bonsai doesn't fit.
+
+## Related projects
+[AI Staff](https://github.com/aiemployeesvip/ai-staff-app) ·
+[Bonsai Phone Engine](https://github.com/aiemployeesvip/bonsai-phone-engine) ·
+[Motion Studio](https://github.com/aiemployeesvip/motion-studio)
 
 ## Licence
-AGPL-3.0. Models keep their own licences; check their model cards.
+AGPL-3.0. The models keep their own licences; check their model cards.

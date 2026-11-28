@@ -4,3 +4,4 @@ pyautogui
 requests
 pillow
 pynput
+pyperclip

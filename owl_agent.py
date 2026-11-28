@@ -4,7 +4,7 @@ owl_agent.py - run multi-step instructions with GUI-Owl.
 
 How it works:  you give a task -> the BRAIN (Bonsai, port 8082) writes the steps ->
 this script does them, asking the EYES (GUI-Owl, port 8081) where to click.
-If the brain isn't running, start_models.sh (same folder) is run to start both models.
+If the brain isn't running, start_models.py (same folder) is run to start both models.
 If the brain still can't be reached, GUI-Owl writes the plan itself, and if that fails too,
 the built-in rules are used.
 
@@ -36,7 +36,7 @@ Anything in quotes is typed exactly as written, never reworded:
 Settings (environment variables):
   OWL_PLANNER_URL / OWL_PLANNER_MODEL   force a specific model to write the steps
   OWL_BRAIN_URL                         where the brain is (default port 8082)
-  OWL_AUTOSTART=0                       don't run start_models.sh when the brain is down
+  OWL_AUTOSTART=0                       don't run start_models.py when the brain is down
   OWL_NEW_TAB=0                         type web addresses into the current tab instead of a new one
   OWL_KEEP_PICTURES=1                   keep the screenshots instead of deleting them
 
@@ -61,6 +61,7 @@ import pyautogui
 import requests
 from PIL import ImageDraw
 
+import desktop
 import owl_memory
 from owl_zoom_click import (AGREE_PX, OUT_DIR, ZOOM_FRACS, ask_point, crop_around,
                             grab, screen_change)
@@ -87,16 +88,7 @@ TYPED_BAND = 60             # half-height (px) of that band
 KEY_SETTLE_SECS = 8         # how long to wait for the screen to settle after pressing Enter
 NEW_TAB = os.environ.get("OWL_NEW_TAB", "1") != "0"
 NEW_WINDOW_CHANGE = 3.0     # whole-screen change big enough to mean a new window showed up
-APP_COMMANDS = {             # commands to try, in order, when opening an app
-    "firefox": ["firefox"],
-    "google chrome": ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"],
-    "chromium": ["chromium", "chromium-browser"],
-    "terminal": ["gnome-terminal", "x-terminal-emulator", "konsole", "xfce4-terminal", "xterm"],
-    "files": ["nautilus", "thunar", "dolphin", "nemo"],
-    "text editor": ["gnome-text-editor", "gedit", "kate", "mousepad"],
-    "calculator": ["gnome-calculator", "kcalc"],
-    "settings": ["gnome-control-center"],
-}
+# How apps are started on Windows / macOS / Linux lives in desktop.py (APPS).
 AGAIN = re.compile(r"(?i)^\s*(?:(?:please\s+)?(?:do|run|try)\s+(?:it|that)\s+again|again|retry|try again|repeat(?:\s+that)?)\W*$")
 
 COMMANDS = r"(?:open|launch|start|search|go to|visit|navigate to|type|press|hit|click|double[- ]?click|right[- ]?click|tap|select|wait|scroll|ask|tell)"
@@ -446,12 +438,8 @@ def region(sx, sy, W, H):
 
 
 def type_text(text):
-    """pyautogui can't type accented letters on Linux (it drops them), so those go through xdotool."""
-    if text.isascii():
-        pyautogui.write(text, interval=TYPE_INTERVAL)
-    else:
-        subprocess.run(["xdotool", "type", "--delay", str(int(TYPE_INTERVAL * 1000)), "--", text],
-                       timeout=60)
+    """Type any text (accents too) on Windows, macOS or Linux."""
+    desktop.type_text(text, TYPE_INTERVAL)
 
 
 # ---------- did anything happen? ----------
@@ -513,11 +501,7 @@ def click_and_check(hit, kind, max_secs, need_whole=False):
 
 
 def window_title():
-    try:
-        return subprocess.run(["xdotool", "getactivewindow", "getwindowname"],
-                              capture_output=True, text=True, timeout=3).stdout.strip()
-    except Exception:
-        return ""
+    return desktop.window_title()
 
 
 def wait_for_title(ok, max_secs):
@@ -555,6 +539,10 @@ def is_search_title(title):
 def press(keys):
     k = KEY_NAMES.get(keys, keys)
     parts = [KEY_NAMES.get(p.strip(), p.strip()) for p in re.split(r"\s*\+\s*", k)]
+    if desktop.IS_MAC:   # ctrl+c on a Mac means command+c
+        parts = ["command" if p in ("ctrl", "cmd") else p for p in parts]
+    elif any(p in ("cmd", "command") for p in parts):
+        parts = ["ctrl" if p in ("cmd", "command") else p for p in parts]
     if len(parts) > 1:
         pyautogui.hotkey(*parts)
     else:
@@ -615,12 +603,8 @@ def window_appeared(name, title_before, max_secs, screen_before=None):
 
 
 def launch_command(name):
-    """The command that starts this app, if one is installed."""
-    import shutil
-    for cmd in APP_COMMANDS.get(name.lower(), [name.lower().replace(" ", "-")]):
-        if shutil.which(cmd):
-            return cmd
-    return None
+    """The command that starts this app on this system (see desktop.py)."""
+    return (desktop.app_commands(name) or [None])[0]
 
 
 def do_open(tag, name):
@@ -629,11 +613,10 @@ def do_open(tag, name):
         return True, f"{name} is already open and in front ({title_before!r})"
 
     # Starting the app by its command is far more reliable than finding its icon.
-    cmd = launch_command(name)
+    screen_before = grab()
+    cmd = desktop.launch(name)
     if cmd:
-        print(f"   starting {name} with the command {cmd!r}", flush=True)
-        screen_before = grab()
-        subprocess.Popen([cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        print(f"   started {name} with {cmd!r}", flush=True)
         print(f"   waiting up to {OPEN_MAX_SECS}s for the {name} window...", flush=True)
         title = window_appeared(name, title_before, OPEN_MAX_SECS, screen_before)
         if title:
@@ -666,7 +649,7 @@ def do_open(tag, name):
 
 
 def type_into_address_bar(text):
-    pyautogui.hotkey("ctrl", "a")
+    pyautogui.hotkey(desktop.MOD, "a")
     type_text(text)
     time.sleep(0.4)
     pyautogui.press("enter")
@@ -705,7 +688,7 @@ def focus_address_bar(tag):
         if h is not None:
             print(f"   that guess (y={h[3]}) is too low to be an address bar; looking again", flush=True)
     print("   couldn't see the address bar; using the browser's keyboard shortcut (Ctrl+L) instead", flush=True)
-    pyautogui.hotkey("ctrl", "l")
+    pyautogui.hotkey(desktop.MOD, "l")
 
 
 def do_search(tag, text):
@@ -720,7 +703,7 @@ def do_search(tag, text):
     if NEW_TAB:
         # A new tab leaves whatever page is open (like a chat) alone, and its address bar is already selected.
         print("   opening a new tab", flush=True)
-        pyautogui.hotkey("ctrl", "t")
+        pyautogui.hotkey(desktop.MOD, "t")
         time.sleep(0.8)
     else:
         focus_address_bar(tag)
@@ -732,7 +715,7 @@ def do_search(tag, text):
     changed, secs, _, _ = wait_for_change(before, SETTLE_MAX_SECS, need_whole=True)
     if not changed:
         print("   page didn't change; trying again with the keyboard shortcut for the address bar", flush=True)
-        pyautogui.hotkey("ctrl", "l")
+        pyautogui.hotkey(desktop.MOD, "l")
         time.sleep(0.4)
         before = grab()
         type_into_address_bar(typed)
@@ -970,7 +953,7 @@ EYES_URL = "http://127.0.0.1:8081/v1/chat/completions"
 PLANNER_URL = os.environ.get("OWL_PLANNER_URL", BRAIN_URL)
 PLANNER_NAME = ["the brain"]
 AUTOSTART = os.environ.get("OWL_AUTOSTART", "1") != "0"
-START_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start_models.sh")
+START_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start_models.py")
 
 
 def server_up(url):
@@ -983,7 +966,7 @@ def server_up(url):
 
 def pick_planner():
     """Use the brain (Bonsai, port 8082) to write the plan. If it isn't running, start both
-    models with start_models.sh (same folder). If that doesn't work, fall back to GUI-Owl
+    models with start_models.py (same folder). If that doesn't work, fall back to GUI-Owl
     writing the plan itself, like before. OWL_PLANNER_URL overrides all of this."""
     global PLANNER_URL
     if "OWL_PLANNER_URL" in os.environ:
@@ -992,10 +975,10 @@ def pick_planner():
     if server_up(BRAIN_URL):
         PLANNER_URL, PLANNER_NAME[0] = BRAIN_URL, "Bonsai (the brain)"
         return
-    if AUTOSTART and os.access(START_SCRIPT, os.X_OK):
-        print("(the brain isn't running - starting the models with start_models.sh, this takes a minute)",
+    if AUTOSTART and os.path.exists(START_SCRIPT):
+        print("(the brain isn't running - starting the models with start_models.py, this takes a minute)",
               flush=True)
-        subprocess.run([START_SCRIPT], timeout=600)
+        subprocess.run([sys.executable, START_SCRIPT, "brain", "eyes"], timeout=900)
         if server_up(BRAIN_URL):
             PLANNER_URL, PLANNER_NAME[0] = BRAIN_URL, "Bonsai (the brain)"
             return
@@ -1005,7 +988,7 @@ PLANNER_MODEL = os.environ.get("OWL_PLANNER_MODEL", "")
 LAST_PLAN = os.path.join(OUT_DIR, "last_plan.json")
 MAX_STEPS = 20
 
-PLANNER_SYSTEM = """You turn a person's request into simple steps for a robot that uses the mouse and keyboard on a Linux desktop.
+PLANNER_SYSTEM = """You turn a person's request into simple steps for a robot that uses the mouse and keyboard on a computer desktop.
 Write ONE step per line and nothing else: no numbers, no explanations.
 Only use these step forms:
 open <app name>
@@ -1362,7 +1345,7 @@ def main():
     if "--hide" in flags:
         print("\nMinimizing this window in 2 seconds...", flush=True)
         time.sleep(2)
-        os.system("xdotool getactivewindow windowminimize")
+        desktop.minimize_active()
         time.sleep(1.5)
 
     results = []

@@ -128,7 +128,8 @@ def main():
     if "--hide" in flags:
         print("Minimizing this window in 2 seconds...", flush=True)
         time.sleep(2)
-        os.system("xdotool getactivewindow windowminimize")
+        import desktop
+        desktop.minimize_active()
         time.sleep(1.5)
 
     os.makedirs(OUT_DIR, exist_ok=True)
