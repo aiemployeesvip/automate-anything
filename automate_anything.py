@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automate Anything GUI: a simple web page for GUI-Owl Agent. Open http://127.0.0.1:8090 after running:
+"""Automate Anything GUI: a simple web page for Automate Anything (the GUI-Owl agent). Open http://127.0.0.1:8090 after running:
 
     python automate_anything.py
 

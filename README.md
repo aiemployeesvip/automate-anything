@@ -1,4 +1,4 @@
-# GUI-Owl Agent
+# Automate Anything
 
 **A local AI that uses your computer like a person does.** Tell it what to do in plain English, or show it once,
 and it clicks, types, scrolls and waits for pages by itself. Fully offline, on one gaming laptop.
@@ -36,8 +36,8 @@ If the brain isn't running, GUI-Owl writes the plan itself; if that fails, built
 You need **Python 3.10+** and, for the brain on the GPU, an **NVIDIA GPU with 8 GB** (Macs use Metal; no GPU works too, just slower).
 
 ```bash
-git clone https://github.com/aiemployeesvip/gui-owl-agent
-cd gui-owl-agent
+git clone https://github.com/aiemployeesvip/automate-anything
+cd automate-anything
 python -m venv .venv
 ```
 
