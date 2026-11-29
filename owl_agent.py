@@ -63,6 +63,7 @@ from PIL import ImageDraw
 
 import desktop
 import owl_memory
+import twindesk
 from owl_zoom_click import (AGREE_PX, OUT_DIR, ZOOM_FRACS, ask_point, crop_around,
                             grab, screen_change)
 
@@ -378,7 +379,7 @@ def describe(step):
         n = step.get("n", 1)
         return f"scroll {w}" + (f" x{n}" if n > 1 else "")
     return {
-        "open": f"open {w} (start it by its command, or double-click its icon)",
+        "open": f"open {w} " + ("(home screen, then tap its icon)" if PHONE["on"] else "(start it by its command, or double-click its icon)"),
         "site": f"search for {w}, then click the official {w} website in the results",
         "chat": f"click the message box, type {w!r}, press Enter, wait for the reply",
         "search": (f"open a new tab, type {w!r}, press Enter, wait for the page" if NEW_TAB
@@ -829,11 +830,52 @@ def do_wait_for(words):
                    f"(it shows {window_title()!r})")
 
 
+PHONE = {"on": False, "title": ""}   # "Run on: my phone" (--phone): the steps happen in TwinDesk's phone window
+
+
+def phone_front():
+    """Keep TwinDesk's phone window in front (a popup or a stray click can cover it)."""
+    if PHONE["title"] and window_title().strip() == PHONE["title"].strip():
+        return
+    PHONE["title"] = twindesk.focus_phone()
+
+
+def phone_open(tag, name):
+    """open <app> on the phone: go to the home screen, tap its icon; if it isn't there, swipe up to all apps."""
+    twindesk.nav("home")
+    hit = locate(f"the {name} app icon", f"{tag}_home", passes=2)
+    if hit is None:
+        box = twindesk.phone_box()
+        if box:   # a swipe up from the bottom of the home screen opens the list of every app
+            x = box[0] + box[2] // 2
+            pyautogui.moveTo(x, box[1] + int(box[3] * 0.85), duration=0.3)
+            pyautogui.dragTo(x, box[1] + int(box[3] * 0.3), duration=0.5, button="left")
+            time.sleep(1.2)
+        hit = locate(f"the {name} app icon", f"{tag}_apps", passes=3)
+    if hit is None:
+        return False, f"couldn't find the {name} app on the phone"
+    click_and_check(hit, "click", 4)
+    time.sleep(2)
+    return True, f"opened {name} on the phone"
+
+
 def run_step(i, step):
     d, w = step["do"], step["what"]
     tag = f"step{i}"
     if d == "unknown":
         return False, f"didn't understand {w!r}"
+    if PHONE["on"]:
+        phone_front()
+        if d == "key" and str(w).lower() in ("back", "home"):
+            twindesk.nav(str(w).lower())
+            return True, f"pressed {w} on the phone"
+        if d == "open":
+            return phone_open(tag, w)
+        if d == "waitfor":      # the phone window's title is the phone's name, so give the screen time instead
+            time.sleep(3)
+            return True, "waited 3s"
+        if d in ("site", "search", "chat"):
+            return False, f"{d!r} steps are for the computer's web browser; on the phone use open, click and type"
     if d == "wait":
         time.sleep(w)
         return True, "waited"
@@ -1025,6 +1067,46 @@ Rules:
 - To talk to Claude, go to claude.ai (not claude.com) and use: ask claude "<message>"   never type plus press enter.
 - Only do what the person asked. Never buy, delete, or send anything they did not ask for."""
 
+PHONE_PLANNER_SYSTEM = """You turn a person's request into simple steps for a robot that uses a phone. The phone's screen is shown
+in a window on the computer (TwinDesk), so a click is a tap on the phone.
+Write ONE step per line and nothing else: no numbers, no explanations.
+Only use these step forms:
+open <app name>                    (goes to the home screen and taps the app's icon)
+click <thing on the phone screen>
+type "<text>" in <the box to type in>
+type "<text>"                      (only when the right box is already selected)
+press enter
+press back
+press home
+scroll down
+scroll up
+wait <seconds>
+
+Rules:
+- Start with: open <the app that does the job>, for example: open Chrome   open Messages   open YouTube
+- Type names and words EXACTLY as the person spelled them. Text the person put in quotes is exact.
+- Say where things are on the phone screen, for example: click the search bar at the top of the screen
+- Describe things to tap by what they look like or what they say, for example: click the Send button
+- After opening an app or tapping something that loads a new screen, add: wait 2
+- Use the person's own names and words. Never copy words from the examples.
+- Finish the whole job.
+- Only do what the person asked. Never buy, delete, call or send anything they did not ask for."""
+
+PHONE_PLANNER_EXAMPLES = [
+    ("on my phone: search youtube for lofi music",
+     "open YouTube\nwait 3\nclick the search icon at the top right of the screen\ntype \"lofi music\"\npress enter\nwait 3"),
+    ("on my phone: text Sam saying \"on my way\"",
+     "open Messages\nwait 3\nclick the Start chat button at the bottom right of the screen\nwait 2\ntype \"Sam\"\nwait 2\n"
+     "click the contact named Sam in the list\nwait 2\nclick the message box at the bottom of the screen\ntype \"on my way\"\n"
+     "click the Send button next to the message box"),
+    ("on my phone: open chrome and go to weather.com",
+     "open Chrome\nwait 3\nclick the address bar at the top of the screen\ntype \"weather.com\"\npress enter\nwait 3"),
+    ("on my phone: turn on the flashlight",
+     "press home\nwait 1\nscroll down\nwait 1\nclick the Flashlight button in the quick settings panel"),
+    ("on my phone: open settings and go to wifi",
+     "open Settings\nwait 3\nclick Network and internet\nwait 2\nclick Internet\nwait 2"),
+]
+
 PLANNER_EXAMPLES = [
     ("open firefox and check the weather in denver",
      "open firefox\nsearch weather in denver"),
@@ -1052,6 +1134,25 @@ PLANNER_EXAMPLES = [
 THINK = re.compile(r"(?is)<think>.*?(?:</think>|$)")
 
 
+_LORA_OFF = []
+
+
+def planner_lora_off():
+    """A LoRA on the brain (a chat style, for example) can wreck step writing, so plans are asked for without it.
+    llama-server takes a per-request "lora" list; the brain's own setting for everything else stays as it is.
+    OWL_PLANNER_LORA=1 keeps the LoRA on for plans too."""
+    if os.environ.get("OWL_PLANNER_LORA") == "1":
+        return None
+    if not _LORA_OFF:
+        try:
+            base = PLANNER_URL.split("/v1/")[0]
+            ads = requests.get(base + "/lora-adapters", timeout=5).json()
+            _LORA_OFF.append([{"id": a["id"], "scale": 0.0} for a in ads] if isinstance(ads, list) else [])
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            _LORA_OFF.append([])
+    return _LORA_OFF[0] or None
+
+
 def ask_planner(messages, max_tokens=600):
     # Bonsai 27B is a thinking model. Thinking would eat the token budget and its notes would get
     # read as steps, so it's switched off: the plan is short and the examples show the format.
@@ -1059,6 +1160,9 @@ def ask_planner(messages, max_tokens=600):
             "chat_template_kwargs": {"enable_thinking": False}}
     if PLANNER_MODEL:
         body["model"] = PLANNER_MODEL
+    off = planner_lora_off()
+    if off:
+        body["lora"] = off
     _KIND[0] = "planner"
     try:
         r = requests.post(PLANNER_URL, json=body, timeout=240)   # part of the brain runs on the CPU
@@ -1306,6 +1410,12 @@ def main():
         print(__doc__)
         return 1
     instruction = " ".join(args)
+    if "--phone" in flags:   # the same words mean different steps on a phone, so they get their own plans and lessons
+        global PLANNER_SYSTEM, PLANNER_EXAMPLES
+        PHONE["on"] = True
+        PLANNER_SYSTEM, PLANNER_EXAMPLES = PHONE_PLANNER_SYSTEM, PHONE_PLANNER_EXAMPLES
+        if not instruction.lower().startswith("on my phone"):
+            instruction = "on my phone: " + instruction
     steps = load_plan(instruction) if "--use-last-plan" in flags else None
     source = "saved plan"
     if steps is None and AGAIN.match(instruction):
@@ -1347,6 +1457,14 @@ def main():
         time.sleep(2)
         desktop.minimize_active()
         time.sleep(1.5)
+    if PHONE["on"]:
+        try:
+            PHONE["title"] = twindesk.focus_phone()
+            print(f"Working on the phone, in TwinDesk's window {PHONE['title']!r}", flush=True)
+        except RuntimeError as e:
+            print("\nCAN'T REACH THE PHONE:", e, flush=True)
+            emit_result({"status": "error", "reason": str(e)})
+            return 1
 
     results = []
     for i, s in enumerate(steps, 1):

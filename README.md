@@ -15,6 +15,8 @@ and it clicks, types, scrolls and waits for pages by itself. Fully offline, on o
 
 - **Driving apps and websites that have no API:** browsers, chat sites, menus, dialogs, desktop programs.
 - **Multi-step chores in one sentence:** `open firefox then search "weather tomorrow"`.
+- **Your phone too, with [TwinDesk](https://github.com/InukaAsith/TwinDesk):** run tasks on your phone, watch it work
+  from your phone, and get the result sent to your phone.
 - **Learning from you:** do a task once while it watches, and next time it repeats your exact steps.
 - **Getting better on its own:** every run becomes a lesson (what worked, or which step failed and why).
 - **Accurate clicking with a small model:** a zoom search asks GUI-Owl on the full screen, then on zoomed crops, and
@@ -82,11 +84,40 @@ python owl_agent.py "open firefox then search nba stats tonight"
 python owl_agent.py "click the File menu, click Save As, type report.txt, press enter"
 python owl_agent.py "ask claude \"whats new today\""          # quoted text is typed exactly
 python owl_agent.py "open the text editor" --plan             # only show the steps
+python owl_agent.py "search youtube for lofi music" --phone    # on your phone, through TwinDesk
 python owl_agent.py --speed                                   # tokens-per-second test
 ```
 
 **Step words it understands:** open · search / go to · click · double-click · right-click · type · press · scroll · wait ·
 wait for "words" · ask / tell (chat sites). Separate steps with commas, "then", or "and".
+
+## Your phone, with TwinDesk
+
+![The Automate Anything GUI with "Run on", the live view and the TwinDesk card](docs/twindesk.png)
+
+[TwinDesk](https://github.com/InukaAsith/TwinDesk) is a free, open-source app (GPL-3.0, by its own authors, not part of
+this repo) that joins your computer and phone into one desk: your phone's screen shows in a window on the computer and
+you drive it with the mouse and keyboard, and your computer's screen shows on your phone. Windows, macOS, Linux,
+Android and iPhone (no app needed on iPhone: open `twindesk.local` in Safari). Automate Anything uses it for:
+
+| | How |
+|---|---|
+| **Run tasks on your phone** | Set **Run on: my phone** (or `--phone`). It brings TwinDesk's phone window to the front, makes it big, and does the steps there: a click is a tap, the wheel scrolls, `press back` / `press home` are the phone's buttons, and `open <app>` goes to the home screen and taps the app (swiping up to all apps if needed). Phone tasks get their own plans and lessons ("on my phone: …"). |
+| **Watch it work from your phone** | Open TwinDesk on your phone and look at your computer's screen. You can take over the mouse from there too. On the computer, the **Live view** card shows the screen while a task runs. |
+| **Results on your phone** | Tick **Send the result to my phone**: when the task ends, a screenshot is sent to the phone and a one-line summary goes on its clipboard, through TwinDesk's Local API. |
+| **Control your phone from the computer and the computer from your phone** | That's TwinDesk itself; it works the same with or without Automate Anything. |
+
+**Set up (once):**
+1. In the GUI's **Your phone (TwinDesk)** card press **Download TwinDesk** (or get it from its
+   [releases](https://github.com/InukaAsith/TwinDesk/releases)): Linux gets the AppImage, Windows the portable .exe,
+   macOS the .dmg (drag it to Applications). Then **Start TwinDesk**.
+2. Install TwinDesk on your phone (Android app, or `twindesk.local` in Safari on iPhone) and pair: both show a code.
+3. In TwinDesk on the computer, open your phone's **Screen**. That window is where phone tasks happen.
+4. For results on your phone, turn on **General › Local API** in TwinDesk.
+
+The card shows each step as a dot (installed · running · phone connected · phone window open). If it doesn't find
+the phone window by itself, set `TWINDESK_PHONE_WINDOW` to part of its title (usually your phone's name).
+Linux needs `xdotool` (X11) to bring the window forward.
 
 ## Train it: show it once
 
@@ -132,6 +163,9 @@ hindsight-venv/bin/hindsight-api                      # :8888, uses the local Bo
 | `OWL_LEARN` | `1` | log runs and save lessons (`0` = off) |
 | `OWL_DATA` | `~/.local/share/gui-owl-agent` | where logs and lessons go |
 | `OWL_KEEP_PICTURES` | `0` | keep the screenshots it looked at |
+| `OWL_PLANNER_LORA` | `0` | plans are written with the brain's LoRA switched off for that request (a chat-style LoRA can wreck step writing); `1` keeps it |
+| `TWINDESK_APP` | found by itself | where TwinDesk is installed |
+| `TWINDESK_PHONE_WINDOW` | found by itself | part of the phone window's title |
 | `MODELS`, `LLAMA_SERVER`, `BONSAI_MODEL`, ... | | see the top of `start_models.py` |
 
 `python start_models.py --status` shows what's running; `--stop` stops it.
@@ -144,6 +178,7 @@ hindsight-venv/bin/hindsight-api                      # :8888, uses the local Bo
 | `owl_agent.py` | the agent: plans, then does each step and checks the screen reacted |
 | `owl_zoom_click.py` | zoom-search clicking with GUI-Owl |
 | `owl_memory.py` | teach mode, run logs, lessons, Hindsight |
+| `twindesk.py` | TwinDesk: find / download / start it, the phone window, its Local API (send files, clipboard) |
 | `desktop.py` | the OS-specific bits (window titles, opening apps, typing, shortcuts) for Windows, macOS and Linux |
 | `setup_models.py` / `start_models.py` | download / start the model servers on any OS |
 
