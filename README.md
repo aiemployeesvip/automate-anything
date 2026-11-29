@@ -156,7 +156,7 @@ hindsight-venv/bin/hindsight-api                      # :8888, uses the local Bo
 
 ## Related projects
 [AI Staff](https://github.com/aiemployeesvip/ai-staff-app) ·
-[AI Phone Call](https://github.com/aiemployeesvip/ai-phone-call) ·
+[AI Phone Studio](https://github.com/aiemployeesvip/ai-phone-studio) ·
 [Motion Studio](https://github.com/aiemployeesvip/motion-studio)
 
 ## Licence
