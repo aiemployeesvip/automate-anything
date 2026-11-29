@@ -3,7 +3,7 @@
 **A local AI that uses your computer like a person does.** Tell it what to do in plain English, or show it once,
 and it clicks, types, scrolls and waits for pages by itself. Fully offline, on one gaming laptop.
 
-![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)
 ![Windows | macOS | Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 ![8 GB VRAM](https://img.shields.io/badge/GPU-8%20GB%20VRAM-success)
 
@@ -195,4 +195,13 @@ hindsight-venv/bin/hindsight-api                      # :8888, uses the local Bo
 [Motion Studio](https://github.com/aiemployeesvip/motion-studio)
 
 ## Licence
-AGPL-3.0. The models keep their own licences; check their model cards.
+**PolyForm Noncommercial License 1.0.0** (see `LICENSE`).
+
+- **Free for noncommercial use:** personal projects, hobbies, study, research, teaching, and use by charities, schools,
+  public research groups and government bodies. You can change it and share your changes under the same licence.
+- **No commercial use.** Using it to make money, in a business, or in a paid product or service needs a separate
+  commercial licence from us: ask by opening an issue on this repository.
+- Copies downloaded before 28 November 2026 were released under AGPL-3.0 and stay under AGPL-3.0; this licence applies
+  from that date on.
+
+The models keep their own licences; check their model cards. TwinDesk is a separate app with its own GPL-3.0 licence.
