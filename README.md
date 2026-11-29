@@ -155,7 +155,7 @@ hindsight-venv/bin/hindsight-api                      # :8888, uses the local Bo
 - **Out of GPU memory:** close other GPU apps. `start_models.py` already puts fewer layers on the GPU if Bonsai doesn't fit.
 
 ## Related projects
-[AI Staff](https://github.com/aiemployeesvip/ai-staff-app) ·
+[Social Media Manager](https://github.com/aiemployeesvip/social-media-manager) ·
 [AI Phone Studio](https://github.com/aiemployeesvip/ai-phone-studio) ·
 [Motion Studio](https://github.com/aiemployeesvip/motion-studio)
 
