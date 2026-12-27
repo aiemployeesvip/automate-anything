@@ -396,17 +396,38 @@ def describe(step):
 
 # ---------- seeing and acting ----------
 
-def locate(target, tag, passes=2):
-    """Zoom search for target. Returns (mouse_x, mouse_y, screen_x, screen_y) or None."""
+LAST_LOOK = {}   # what the eyes last found, so the click's outcome can be taught to them (owl_memory.eyes_save)
+
+
+def locate(target, tag, passes=2, use_memory=True):
+    """Zoom search for target. Returns (mouse_x, mouse_y, screen_x, screen_y) or None.
+    If the eyes were taught where target is in this app, they look around that spot first."""
     screen = grab()
     W, H = screen.size
-    n0 = _CALLS[0]
-    pt, reply, secs = ask_point(screen, target)
-    print(f"   look 1: {reply!r} ({secs:.1f}s{speed_note(n0)})", flush=True)
-    if pt is None:
-        return None
-    px, py = round(pt[0] * (W - 1)), round(pt[1] * (H - 1))
-    for n, frac in enumerate(ZOOM_FRACS[:passes - 1], start=2):
+    title = window_title()
+    px = py = None
+    fracs = ZOOM_FRACS
+    taught = owl_memory.eyes_recall(title, target) if use_memory and os.environ.get("OWL_LEARN", "1") != "0" else None
+    if taught:
+        hx, hy = round(taught[0] * (W - 1)), round(taught[1] * (H - 1))
+        crop, left, top, cw, ch = crop_around(screen, hx, hy, ZOOM_FRACS[0])
+        n0 = _CALLS[0]
+        pt, reply, secs = ask_point(crop, target)
+        if pt is not None:
+            px, py = left + round(pt[0] * (cw - 1)), top + round(pt[1] * (ch - 1))
+            fracs = ZOOM_FRACS[1:]
+            print(f"   look 1 (taught spot ({hx},{hy})): {reply!r} -> ({px},{py}) ({secs:.1f}s{speed_note(n0)})", flush=True)
+        else:
+            print("   taught spot: not seen there, looking at the whole screen", flush=True)
+    if px is None:
+        n0 = _CALLS[0]
+        pt, reply, secs = ask_point(screen, target)
+        print(f"   look 1: {reply!r} ({secs:.1f}s{speed_note(n0)})", flush=True)
+        if pt is None:
+            LAST_LOOK.clear()
+            return None
+        px, py = round(pt[0] * (W - 1)), round(pt[1] * (H - 1))
+    for n, frac in enumerate(fracs[:passes - 1], start=2):
         crop, left, top, cw, ch = crop_around(screen, px, py, frac)
         n0 = _CALLS[0]
         pt, reply, secs = ask_point(crop, target)
@@ -425,7 +446,15 @@ def locate(target, tag, passes=2):
     d.ellipse((px - 14, py - 14, px + 14, py + 14), outline=(255, 0, 0), width=4)
     mark.save(os.path.join(OUT_DIR, f"{tag}.png"))
     MW, MH = pyautogui.size()
+    LAST_LOOK.clear(); LAST_LOOK.update(title=title, target=target, x=px / max(W - 1, 1), y=py / max(H - 1, 1))
     return round(px * MW / W), round(py * MH / H), px, py
+
+
+def teach_eyes(ok):
+    """Tell the eyes whether their last find was right (the click made the screen react)."""
+    if LAST_LOOK and os.environ.get("OWL_LEARN", "1") != "0":
+        owl_memory.eyes_save(LAST_LOOK["title"], LAST_LOOK["target"], LAST_LOOK["x"], LAST_LOOK["y"], ok)
+        LAST_LOOK.clear()
 
 
 def region(sx, sy, W, H):
@@ -573,15 +602,17 @@ def do_click(tag, target, kind, max_secs=6):
         passes = 2 if attempt == 1 else 3
         if attempt > 1:
             print(f"   retry {attempt - 1}: looking again more carefully (zoom passes {passes})", flush=True)
-        hit = locate(target, f"{tag}_try{attempt}", passes=passes)
+        hit = locate(target, f"{tag}_try{attempt}", passes=passes, use_memory=(attempt == 1))
         if hit is None:
             continue
         this_kind = "double" if (kind == "click" and attempt == 2) else kind
         if this_kind != kind:
             print("   single click did nothing; trying a double-click", flush=True)
         if click_and_check(hit, this_kind, max_secs):
+            teach_eyes(True)
             how = " with a double-click" if this_kind != kind else ""
             return True, "clicked" + how + (f" (on try {attempt})" if attempt > 1 else "")
+        teach_eyes(False)
     return False, f"clicked {target!r} {RETRIES + 1} times but the screen never reacted"
 
 
