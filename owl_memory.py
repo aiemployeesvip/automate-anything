@@ -162,6 +162,56 @@ def taught_plan(task):
     return (best["steps"], best["task"]) if best and score >= TAUGHT_MATCH else None
 
 
+# ---------------------------------------------------------------- lessons for the EYES (GUI-Owl)
+# The brain gets lessons in its prompt (recall below). The eyes learn where things are: every click the
+# eyes make is saved with the app, the target and the spot, and whether the screen reacted. Next time the
+# same target is wanted in the same app, the agent looks at the taught spot first (see owl_agent.locate).
+EYES_LESSONS = os.path.join(DATA, "eyes_lessons.jsonl")
+
+
+def _app_of(title):
+    """'Inbox - Gmail - Mozilla Firefox' -> 'mozilla firefox' (the app is the last part of a window title)."""
+    parts = [p.strip() for p in re.split(r" [-—–|] ", title or "") if p.strip()]
+    return (parts[-1] if parts else "").lower()
+
+
+def eyes_save(title, target, x, y, ok):
+    """Remember where the eyes clicked for `target` (x, y in 0..1 of the screen) and whether it worked."""
+    rec = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "app": _app_of(title), "title": title or "",
+           "target": (target or "").strip().lower(), "x": round(x, 4), "y": round(y, 4), "ok": bool(ok)}
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(EYES_LESSONS, "a") as f:
+            f.write(json.dumps(rec) + "\n")
+    except OSError:
+        pass
+    text = (f"The eyes looked for {target!r} in {rec['app'] or 'the screen'} (window {title!r}) and clicked at about "
+            f"({round(x * 1000)}, {round(y * 1000)}) of 1000: {'it WORKED, the screen reacted' if ok else 'it FAILED, nothing happened'}.")
+    try:
+        requests.post(f"{HINDSIGHT}/v1/default/banks/{BANK}/memories", timeout=3, json={"async": True, "items": [{
+            "content": text, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "context": "where a button or field was on screen, learned by the eyes (GUI-Owl) during a run",
+            "tags": ["eyes", "success" if ok else "failure"] + ([f"app:{rec['app']}"] if rec["app"] else [])}]})
+    except requests.RequestException:
+        pass
+
+
+def eyes_recall(title, target):
+    """The taught spot (x, y in 0..1) for `target` in this app, or None. Only spots whose latest click worked."""
+    app, tgt = _app_of(title), (target or "").strip().lower()
+    try:
+        with open(EYES_LESSONS) as f:
+            recs = [json.loads(l) for l in f if l.strip()]
+    except (OSError, ValueError):
+        return None
+    same = [r for r in recs if r.get("app") == app and r.get("target") == tgt]
+    if not same:
+        return None
+    best = max(same, key=lambda r: (similarity(title or "", r.get("title", "")), r["at"]))   # closest page, then newest
+    latest_here = [r for r in same if r.get("title") == best.get("title")][-1]
+    return (best["x"], best["y"]) if latest_here["ok"] else None
+
+
 def recall(task, limit=4):
     """The most relevant lessons for a task, as short texts. Hindsight first, then the local file."""
     try:

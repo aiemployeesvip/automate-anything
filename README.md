@@ -135,12 +135,14 @@ press enter
 - **Same task again:** it reuses your exact steps.
 - **Other tasks:** the most relevant lessons go into the brain's prompt.
 - **If the eyes weren't running while you taught it:** it clicks the exact spots you clicked.
+- **The eyes learn too:** every click the eyes make is saved with the app, what it looked for, where it clicked, and whether the screen reacted. Next time the same thing is wanted in the same app, the eyes look at that spot first (faster, and fewer misses). If a remembered spot stops working, it's dropped and the eyes search the whole screen again.
 
 | Where | What |
 |---|---|
 | `~/.local/share/gui-owl-agent/runs/` | one JSON log per run (plus the click pictures for taught runs) |
 | `~/.local/share/gui-owl-agent/lessons.jsonl` | every lesson, always kept locally |
-| Hindsight bank `gui-owl` | the same lessons, searchable, when Hindsight is running |
+| `~/.local/share/gui-owl-agent/eyes_lessons.jsonl` | where the eyes found things, per app, and whether the click worked |
+| Hindsight bank `gui-owl` | the same lessons (eyes lessons tagged `eyes`), searchable, when Hindsight is running |
 
 `python owl_memory.py learn` turns logs into lessons; `python owl_memory.py list weather` shows lessons about "weather".
 
